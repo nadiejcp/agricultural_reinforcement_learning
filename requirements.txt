@@ -2,3 +2,5 @@ pandas
 ipykernel
 seaborn
 matplotlib
+scikit-learn
+xgboost
