@@ -1,4 +1,4 @@
-crop_recommendation_rl/
+agricultural_reinforcement_learning/
 ├── README.md
 ├── requirements.txt
 ├── config/
