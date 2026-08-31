@@ -1,0 +1,22 @@
+{
+  "maize": {
+    "price": 2500,
+    "cost": 1200
+  },
+  "wheat": {
+    "price": 3200,
+    "cost": 1500
+  },
+  "rice": {
+    "price": 3500,
+    "cost": 1800
+  },
+  "soybeans": {
+    "price": 4000,
+    "cost": 2200
+  },
+  "potatoes": {
+    "price": 4500,
+    "cost": 2800
+  }
+}
