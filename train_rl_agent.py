@@ -1,29 +1,32 @@
 # scripts/train_rl_agent.py
 import numpy as np
 from src.envs.crop_env import CropRecommendationEnv
-from src.agents.dqn_agent import create_dqn_agent
+from src.agents.dqn_agents import create_dqn_agent
+from src.simulator.yield_model import Model
 
 def main():
-  # 1. Initialize custom environment
-  print("Loading Crop Recommendation Environment...")
-  env = CropRecommendationEnv(model_path="models/yield_surrogate.pkl")
+  model = Model("xgb_regressor.pkl", "preprocessor.pkl")
+  model.load("models")
 
-  # 2. Build DQN Agent
+  print("Loading Crop Recommendation Environment...")
+  env = CropRecommendationEnv(model=model)
+
   agent = create_dqn_agent(env)
 
-  # 3. Train agent over 50,000 simulated seasons
   total_timesteps = 50_000
   print(f"Training DQN Agent for {total_timesteps} steps...")
   agent.learn(total_timesteps=total_timesteps)
 
-  # 4. Save the trained checkpoint
-  save_path = "models/check_points/dqn_crop_model"
+  save_path = "models/check_points/dqn_crop_model.pkl"
   agent.save(save_path)
-  print(f"Model successfully saved to {save_path}.zip")
+  print(f"Model successfully saved to {save_path}")
 
-  # 5. Evaluate on a sample soil context
-  crop_names = {0: "Maize", 1: "Wheat", 2: "Rice", 3: "Soybeans", 4: "Potatoes"}
-  
+def test():
+  model = Model("xgb_regressor.pkl", "preprocesor.pkl")
+  model.load("models")
+  env = CropRecommendationEnv(model=model)
+  agent = create_dqn_agent(env)
+
   test_obs, _ = env.reset()
   action, _states = agent.predict(test_obs, deterministic=True)
   
@@ -33,3 +36,4 @@ def main():
 
 if __name__ == "__main__":
   main()
+

@@ -4,3 +4,8 @@ seaborn
 matplotlib
 scikit-learn
 xgboost
+gymnasium
+pyyaml
+mysql-connector-python
+stable-baselines3
+tensorboard
