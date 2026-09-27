@@ -22,18 +22,27 @@ def main():
   print(f"Model successfully saved to {save_path}")
 
 def test():
-  model = Model("xgb_regressor.pkl", "preprocesor.pkl")
+  print("Loading Yield Model...")
+  model = Model("xgb_regressor.pkl", "preprocessor.pkl")
   model.load("models")
+  print("Loading Crop Recommendation Environment...")
   env = CropRecommendationEnv(model=model)
+  print("Creating DQN Agent...")
   agent = create_dqn_agent(env)
-
+  
+  print("Loading DQN Agent...")
+  agent.load("models/check_points/dqn_crop_model.pkl")
+  
+  print("Resetting Environment...")
   test_obs, _ = env.reset()
+  print("Predicting Action...")
   action, _states = agent.predict(test_obs, deterministic=True)
   
   print("\n--- Test Recommendation ---")
   print(f"Soil & Climate Context: {np.round(test_obs, 2)}")
-  print(f"Recommended Crop: {crop_names[int(action)]} (Action ID: {action})")
+  print(f"Recommended Crop: {env.crop_labels[int(action)]} (Action ID: {action})")
 
 if __name__ == "__main__":
-  main()
+  #main()
+  test()
 
