@@ -1,12 +1,12 @@
 
-INSERT INTO crops (id, name, description)
+INSERT INTO crops (id, name, description, months_to_grow)
 VALUES
-(1, 'Cotton', 'Cotton is a fiber crop.'),
-(2, 'Maize', 'Maize is a cereal grain.'),
-(3, 'Potato', 'Potato is a root vegetable.'),
-(4, 'Rice', 'Rice is a cereal grain.'),
-(5, 'Sugarcane', 'Sugarcane is a fiber crop.'),
-(6, 'Wheat', 'Wheat is a cereal grain.');
+(1, 'Cotton', 'Cotton is a fiber crop.', 6),
+(2, 'Maize', 'Maize is a cereal grain.', 4),
+(3, 'Potato', 'Potato is a root vegetable.', 3),
+(4, 'Rice', 'Rice is a cereal grain.', 5),
+(5, 'Sugarcane', 'Sugarcane is a fiber crop.', 12),
+(6, 'Wheat', 'Wheat is a cereal grain.', 4);
 
 INSERT INTO costs (crop_id, units, surface, surface_units, price_per_unit, units_produced, units_required, source, year)
 VALUES

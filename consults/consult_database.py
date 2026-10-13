@@ -44,7 +44,7 @@ class ConsultDatabase:
 
   def get_crop_prices_and_costs(self):
     query = """
-      SELECT c.id, c.name, co.units, co.price_per_unit, co.units_produced, co.units_required, co.year
+      SELECT c.id, c.name, c.months_to_grow, co.units, co.price_per_unit, co.units_produced, co.units_required, co.year
       FROM crops c
       LEFT JOIN costs co ON c.id = co.crop_id
       ORDER BY c.id
