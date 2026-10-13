@@ -1,0 +1,48 @@
+# scripts/train_rl_agent.py
+import numpy as np
+from src.envs.crop_env import CropRecommendationEnv
+from src.agents.dqn_agents import create_dqn_agent
+from src.simulator.yield_model import Model
+
+def main():
+  model = Model("xgb_regressor.pkl", "preprocessor.pkl")
+  model.load("models")
+
+  print("Loading Crop Recommendation Environment...")
+  env = CropRecommendationEnv(model=model)
+
+  agent = create_dqn_agent(env)
+
+  total_timesteps = 50_000
+  print(f"Training DQN Agent for {total_timesteps} steps...")
+  agent.learn(total_timesteps=total_timesteps)
+
+  save_path = "models/check_points/dqn_crop_model.pkl"
+  agent.save(save_path)
+  print(f"Model successfully saved to {save_path}")
+
+def test():
+  print("Loading Yield Model...")
+  model = Model("xgb_regressor.pkl", "preprocessor.pkl")
+  model.load("models")
+  print("Loading Crop Recommendation Environment...")
+  env = CropRecommendationEnv(model=model)
+  print("Creating DQN Agent...")
+  agent = create_dqn_agent(env)
+  
+  print("Loading DQN Agent...")
+  agent.load("models/check_points/dqn_crop_model.pkl")
+  
+  print("Resetting Environment...")
+  test_obs, _ = env.reset()
+  print("Predicting Action...")
+  action, _states = agent.predict(test_obs, deterministic=True)
+  
+  print("\n--- Test Recommendation ---")
+  print(f"Soil & Climate Context: {np.round(test_obs, 2)}")
+  print(f"Recommended Crop: {env.crop_labels[int(action)]} (Action ID: {action})")
+
+if __name__ == "__main__":
+  #main()
+  test()
+

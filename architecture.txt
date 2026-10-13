@@ -1,0 +1,32 @@
+agricultural_reinforcement_learning/
+├── README.md
+├── requirements.txt
+├── config/
+│   ├── config.yaml            # Environment bounds, reward scalars, hyperparams
+│   └── crop_prices.json       # Market prices and input costs per crop
+├── data/
+│   ├── raw/                   # Raw soil and weather datasets
+│   └── processed/             # Cleaned feature-engineered dataset for contexts
+├── src/
+│   ├── __init__.py
+│   ├── utils.py               # Helper scripts (logging, data loaders)
+│   ├── simulator/
+│   │   ├── __init__.py
+│   │   └── yield_model.py     # Surrogate yield predictor (e.g., XGBoost / DSSAT wrapper)
+│   ├── envs/
+│   │   ├── __init__.py
+│   │   └── crop_env.py        # Gymnasium custom environment (CropRecommendationEnv)
+│   └── agents/
+│       ├── __init__.py
+│       ├── bandit_agent.py    # Contextual Bandit agent (UCB / Thompson Sampling)
+│       └── dqn_agent.py       # Deep Q-Network baseline implementation
+├── models/
+│   ├── yield_surrogate.pkl    # Pre-trained ML model for reward calculation
+│   └── check_points/          # Saved RL agent weights
+├── scripts/
+│   ├── train_yield_model.py   # Script to fit the yield predictor on historical data
+│   ├── train_rl_agent.py      # Main training loop for the RL agent
+│   └── evaluate_agent.py     # Script for evaluation and reward visualization
+└── tests/
+    ├── test_env.py            # Unit tests for step/reset methods in Gymnasium env
+    └── test_simulator.py      # Unit tests for the yield simulator
