@@ -1,0 +1,14 @@
+For academic thesis work, cite these foundational references:
+
+Water Requirements & Evapotranspiration:
+Allen, R. G., Pereira, L. S., Raes, D., & Smith, M. (1998). Crop evapotranspiration: Guidelines for computing crop water requirements. FAO Irrigation and Drainage Paper No. 56, Food and Agriculture Organization of the United Nations, Rome. (Reference for $K_c$ stages, Penman-Monteith equation, and $ET_c$ values).
+
+Yield Response to Water & Deficit Limits:
+Steduto, P., Hsiao, T. C., Fereres, E., & Raes, D. (2012). Crop yield response to water. FAO Irrigation and Drainage Paper No. 66 (updating Doorenbos & Kassam, 1979, Paper No. 33), FAO, Rome. (Reference for seasonal water production functions, yield response factor $K_y$, and AquaCrop parameterizations).
+
+Optimal Climatic & Thermal Limits:
+Doorenbos, J., & Kassam, A. H. (1979). Yield response to water. FAO Irrigation and Drainage Paper No. 33, FAO, Rome.
+FAO. (2000). ECOCROP 1 & 2: The crop environmental requirements database and the crop compendium. Land and Water Digital Media Series No. 9, Food and Agriculture Organization of the United Nations, Rome.
+
+Crop Phenology & Cardinal Temperatures (Crop Modeling):
+Jones, J. W., Hoogenboom, G., Porter, C. H., Boote, K. J., Batchelor, W. D., Hunt, L. A., Wilkens, P. W., Singh, U., Gijsman, A. J., & Ritchie, J. T. (2003). The DSSAT cropping system model. European Journal of Agronomy, 18(3–4), 235–265. (Standard reference for base, optimum, and critical temperature parameters in CERES, CROPGRO, SUBSTOR, and CANEGRO modules).

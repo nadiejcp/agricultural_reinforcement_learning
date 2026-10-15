@@ -53,7 +53,8 @@ CREATE TABLE nutrient_consumption (
   id INT PRIMARY KEY AUTO_INCREMENT,
   crop_id INT NOT NULL,
   nutrient_id INT NOT NULL,
-  amount DECIMAL(5, 2) NOT NULL,
+  min_amount DECIMAL(5, 2) NOT NULL,
+  max_amount DECIMAL(5, 2) NOT NULL,
   FOREIGN KEY (crop_id) REFERENCES crops(id),
   FOREIGN KEY (nutrient_id) REFERENCES nutrients(id)
 )
