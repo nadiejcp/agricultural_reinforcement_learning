@@ -51,6 +51,16 @@ class ConsultDatabase:
     """
     return self.consult_all(query)
 
+  def get_crop_nutrient_consumption(self):
+    query = """
+      SELECT nc.crop_id, c.name AS crop_name, nc.nutrient_id, n.name AS nutrient_name, nc.min_amount, nc.max_amount
+      FROM nutrient_consumption nc
+      JOIN crops c ON nc.crop_id = c.id
+      JOIN nutrients n ON nc.nutrient_id = n.id
+      ORDER BY nc.crop_id, nc.nutrient_id
+    """
+    return self.consult_all(query)
+
   def insert(self, query, params=None):
     if not self.cursor:
       self.connect()

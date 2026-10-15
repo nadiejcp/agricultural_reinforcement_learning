@@ -30,6 +30,7 @@ class CropRecommendationEnv(gym.Env):
     
     # 3. Load prices, costs, and months to grow from database (with fallback)
     self.crop_market_prices, self.crop_input_costs, self.crop_months_to_grow = self.load_prices_and_costs(use_db=use_db)
+    self.nutrient_uptake_targets = self.load_nutrient_targets(use_db=use_db)
     
     # 4. State space derived from X_train.pkl
     if x_train_path and os.path.exists(x_train_path):
@@ -47,14 +48,7 @@ class CropRecommendationEnv(gym.Env):
     self.observation_space = spaces.Box(low=low, high=high, dtype=np.float32)
     
     # 5. Crop nutrient uptake specifications (kg/ha over full growth cycle)
-    self.nutrient_depletion_table = {
-      'cotton': {'N': 90.0, 'P': 30.0, 'K': 60.0},
-      'maize': {'N': 100.0, 'P': 40.0, 'K': 80.0},
-      'potato': {'N': 110.0, 'P': 45.0, 'K': 120.0},
-      'rice': {'N': 80.0, 'P': 30.0, 'K': 75.0},
-      'sugarcane': {'N': 130.0, 'P': 50.0, 'K': 120.0},
-      'wheat': {'N': 80.0, 'P': 35.0, 'K': 60.0},
-    }
+    self.nutrient_depletion_table = self.nutrient_uptake_targets
 
     self.current_state = None
     self.current_month = 1
@@ -78,6 +72,94 @@ class CropRecommendationEnv(gym.Env):
 
     # Fallback to default crop labels
     return ['Cotton', 'Maize', 'Potato', 'Rice', 'Sugarcane', 'Wheat']
+
+  def load_nutrient_targets(self, use_db=True):
+    """
+    Retrieves nutrient uptake targets (kg/ha) from database, falling back to literature midpoints.
+    """
+    default_uptake = {
+      'cotton': {'N': 150.0, 'P': 50.0, 'K': 140.0},
+      'maize': {'N': 185.0, 'P': 75.0, 'K': 170.0},
+      'potato': {'N': 170.0, 'P': 62.5, 'K': 260.0},
+      'rice': {'N': 130.0, 'P': 47.5, 'K': 150.0},
+      'sugarcane': {'N': 240.0, 'P': 90.0, 'K': 350.0},
+      'wheat': {'N': 125.0, 'P': 50.0, 'K': 110.0},
+    }
+    targets = {}
+    if use_db:
+      try:
+        nutrient_map = {1: 'N', 2: 'P', 3: 'K'}
+        records = db.get_crop_nutrient_consumption()
+        for row in records:
+          c_name = str(row.get('crop_name', '')).strip().lower()
+          n_id = row.get('nutrient_id')
+          n_key = nutrient_map.get(n_id, str(row.get('nutrient_name', ''))[:1].upper())
+          min_amt = float(row.get('min_amount', 0.0) or 0.0)
+          max_amt = float(row.get('max_amount', 0.0) or 0.0)
+          if c_name not in targets:
+            targets[c_name] = {}
+          targets[c_name][n_key] = (min_amt + max_amt) / 2.0
+      except Exception as e:
+        print(f"Notice: Database query for nutrient targets skipped ({e}). Falling back to local configuration.")
+    return targets if targets else default_uptake
+
+  def get_fertilizer_consumption(
+    self,
+    crop_id: int,
+    fertilizer_type: str,
+    soil_efficiency: float = None,
+    organic_mineralization: float = None,
+    fue: float = None
+  ) -> float:
+    """
+    Retrieves the fertilizer consumption for a given crop and fertilizer type.
+    Fertilizer Requirement
+    Fertilizer Requirement = (Crop Uptake Target - (Soil Available Nutrients × Efficiency_soil) - Organic Mineralization) / Fertilizer Use Efficiency (FUE)
+    """
+    # Resolve crop name from 1-based crop_id or 0-based action index
+    if 1 <= crop_id <= len(self.crop_labels):
+      crop_name = self.crop_labels[crop_id - 1].strip().lower()
+    elif 0 <= crop_id < len(self.crop_labels):
+      crop_name = self.crop_labels[crop_id].strip().lower()
+    else:
+      crop_name = self.crop_labels[max(0, min(crop_id, len(self.crop_labels) - 1))].strip().lower()
+
+    ft = str(fertilizer_type).strip().upper()
+    if ft in ('N', 'NITROGEN'):
+      nutrient_key = 'N'
+      state_idx = 22
+      default_eff_soil = 0.30
+      default_fue = 0.50
+      default_org_min = 10.0 * float(self.current_state[27]) if self.current_state is not None else 10.0
+    elif ft in ('P', 'PHOSPHORUS', 'PHOSPHATE', 'P2O5'):
+      nutrient_key = 'P'
+      state_idx = 23
+      default_eff_soil = 0.20
+      default_fue = 0.20
+      default_org_min = 0.0
+    elif ft in ('K', 'POTASSIUM', 'POTASH', 'K2O'):
+      nutrient_key = 'K'
+      state_idx = 24
+      default_eff_soil = 0.50
+      default_fue = 0.50
+      default_org_min = 0.0
+    else:
+      raise ValueError(f"Unknown fertilizer_type '{fertilizer_type}'. Expected 'N', 'P', or 'K'.")
+
+    eff_soil = soil_efficiency if soil_efficiency is not None else default_eff_soil
+    org_min = organic_mineralization if organic_mineralization is not None else default_org_min
+    fue_val = max(1e-6, fue if fue is not None else default_fue)
+
+    if self.current_state is not None:
+      soil_available = float(self.current_state[state_idx])
+    else:
+      soil_available = float((self.observation_space.low[state_idx] + self.observation_space.high[state_idx]) / 2.0)
+
+    uptake_target = self.nutrient_uptake_targets.get(crop_name, {}).get(nutrient_key, 0.0)
+
+    # ponytail: clamped at 0.0 because negative fertilizer requirement is unphysical when soil reserves exceed demand
+    fertilizer_req = (uptake_target - (soil_available * eff_soil) - org_min) / fue_val
+    return float(max(0.0, fertilizer_req))
 
   def load_prices_and_costs(self, use_db=True):
     """

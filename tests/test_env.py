@@ -47,7 +47,18 @@ def test_crop_env():
       assert "crop" in step_info
       assert "net_profit" in step_info
       assert "predicted_yield_ton_ha" in step_info
-      
+
+  # Test get_fertilizer_consumption calculation
+  cotton_n_req = env.get_fertilizer_consumption(1, 'N', soil_efficiency=0.3, organic_mineralization=10.0, fue=0.5)
+  expected_n_req = max(0.0, (env.nutrient_uptake_targets['cotton']['N'] - (obs[22] * 0.3) - 10.0) / 0.5)
+  assert abs(cotton_n_req - expected_n_req) < 1e-4, f"Fertilizer N requirement mismatch: {cotton_n_req} vs {expected_n_req}"
+
+  # Test P and K types
+  p_req = env.get_fertilizer_consumption(2, 'P')
+  k_req = env.get_fertilizer_consumption(3, 'K')
+  assert p_req >= 0.0, "Fertilizer P requirement must be non-negative"
+  assert k_req >= 0.0, "Fertilizer K requirement must be non-negative"
+
   print("CropRecommendationEnv self-check passed successfully.")
 
 if __name__ == "__main__":

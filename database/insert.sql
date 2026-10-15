@@ -1,3 +1,4 @@
+-- Active: 1786414986220@@127.0.0.1@3306@agricultural_reinforcement_learning
 
 INSERT INTO crops (id, name, description, months_to_grow)
 VALUES
@@ -19,13 +20,13 @@ VALUES
 
 INSERT INTO weather (id, name, description, unit)
 VALUES
-(1, 'Temperature', 'Temperature is a measure of heat.', 'Celsius'),
-(2, 'Humidity', 'Humidity is the amount of water vapor in the air.', 'Percent'),
-(3, 'Rainfall', 'Rainfall is the amount of precipitation.', 'Millimeters'),
+(1, 'Temperature', 'Temperature is a measure of heat.', 'C'),
+(2, 'Humidity', 'Humidity is the amount of water vapor in the air.', '%'),
+(3, 'Rainfall', 'Rainfall is the amount of precipitation.', 'mm'),
 (4, 'Soil pH', 'Soil pH is a measure of soil acidity.', 'pH'),
-(5, 'Solar Radiation', 'Solar radiation is the amount of solar energy.', 'Watts per square meter'),
-(6, 'Wind Speed', 'Wind speed is the speed of the wind.', 'Meters per second'),
-(7, 'Soil Moisture', 'Soil moisture is the amount of water in the soil.', 'Percent');
+(5, 'Solar Radiation', 'Solar radiation is the amount of solar energy.', 'W/m^2'),
+(6, 'Wind Speed', 'Wind speed is the speed of the wind.', 'm/s'),
+(7, 'Soil Moisture', 'Soil moisture is the amount of water in the soil.', '%');
 
 INSERT INTO weather_limits (crop_id, weather_id, limit_min, limit_max)
 VALUES
@@ -62,9 +63,9 @@ VALUES
 
 INSERT INTO nutrients (id, name, description, unit)
 VALUES
-(1, 'Nitrogen', 'Nitrogen is a nutrient that is essential for the growth of plants.', 'Kilograms per hectare'),
-(2, 'Phosphorus', 'Phosphorus is a nutrient that is essential for the growth of plants.', 'Kilograms per hectare'),
-(3, 'Potassium', 'Potassium is a nutrient that is essential for the growth of plants.', 'Kilograms per hectare');
+(1, 'Nitrogen', 'Nitrogen is a nutrient that is essential for the growth of plants.', 'kg/ha'),
+(2, 'Phosphorus', 'Phosphorus is a nutrient that is essential for the growth of plants.', 'kg/ha'),
+(3, 'Potassium', 'Potassium is a nutrient that is essential for the growth of plants.', 'kg/ha');
 
 INSERT INTO nutrient_consumption (crop_id, nutrient_id, min_amount, max_amount)
 VALUES

@@ -1,3 +1,4 @@
+-- Active: 1786414986220@@127.0.0.1@3306
 
 DROP SCHEMA IF EXISTS agricultural_reinforcement_learning;
 CREATE SCHEMA agricultural_reinforcement_learning;
@@ -30,14 +31,14 @@ CREATE TABLE weather (
   name VARCHAR(255) NOT NULL,
   description VARCHAR(255) NOT NULL,
   unit VARCHAR(10) NOT NULL
-)
+);
 
 CREATE TABLE weather_limits (
   id INT PRIMARY KEY AUTO_INCREMENT,
   crop_id INT NOT NULL,
   weather_id INT NOT NULL,
-  limit_min DECIMAL(5, 2) NOT NULL,
-  limit_max DECIMAL(5, 2) NOT NULL,
+  limit_min DECIMAL(6, 2) NOT NULL,
+  limit_max DECIMAL(6, 2) NOT NULL,
   FOREIGN KEY (crop_id) REFERENCES crops(id),
   FOREIGN KEY (weather_id) REFERENCES weather(id)
 );
@@ -57,4 +58,4 @@ CREATE TABLE nutrient_consumption (
   max_amount DECIMAL(5, 2) NOT NULL,
   FOREIGN KEY (crop_id) REFERENCES crops(id),
   FOREIGN KEY (nutrient_id) REFERENCES nutrients(id)
-)
+);
