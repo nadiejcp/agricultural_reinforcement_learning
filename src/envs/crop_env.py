@@ -8,8 +8,53 @@ import numpy as np
 from consults.consult_database import db
 
 class CropRecommendationEnv(gym.Env):
+
+  OBS_IDX = {
+    0: "categorical__Soil_Type_Clay",
+    1: "categorical__Soil_Type_Loamy",
+    2: "categorical__Soil_Type_Sandy",
+    3: "categorical__Soil_Type_Silt",
+    4: "categorical__Irrigation_Type_Canal",
+    5: "categorical__Irrigation_Type_Drip",
+    6: "categorical__Irrigation_Type_Rainfed",
+    7: "categorical__Irrigation_Type_Sprinkler",
+    8: "categorical__Crop_Type_Cotton",
+    9: "categorical__Crop_Type_Maize",
+    10: "categorical__Crop_Type_Potato",
+    11: "categorical__Crop_Type_Rice",
+    12: "categorical__Crop_Type_Sugarcane",
+    13: "categorical__Crop_Type_Wheat",
+    14: "categorical__Season_Kharif",
+    15: "categorical__Season_Rabi",
+    16: "categorical__Season_Zaid",
+    17: "categorical__Region_Central",
+    18: "categorical__Region_East",
+    19: "categorical__Region_North",
+    20: "categorical__Region_South",
+    21: "categorical__Region_West",
+    22: "remainder__N",
+    23: "remainder__P",
+    24: "remainder__K",
+    25: "remainder__Soil_pH",
+    26: "remainder__Soil_Moisture",
+    27: "remainder__Organic_Carbon",
+    28: "remainder__Temperature",
+    29: "remainder__Humidity",
+    30: "remainder__Rainfall",
+    31: "remainder__Sunlight_Hours",
+    32: "remainder__Wind_Speed",
+    33: "remainder__Altitude",
+    34: "remainder__Fertilizer_Used",
+    35: "remainder__Pesticide_Used",
+  }
+  # Enable bidirectional lookup: variable name -> index (with and without prefix)
+  OBS_IDX.update({v: k for k, v in list(OBS_IDX.items())})
+  OBS_IDX.update({v.split("__")[-1]: k for k, v in list(OBS_IDX.items()) if isinstance(k, int) and "__" in v})
+  obs_idx = OBS_IDX
+
   def __init__(self, model=None, label_encoder_path="models/label_encoder.pkl", x_train_path="data/X_train.pkl", use_db=True):
     super(CropRecommendationEnv, self).__init__()
+    self.obs_idx = self.OBS_IDX
     
     root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     if label_encoder_path and not os.path.isabs(label_encoder_path):
@@ -52,9 +97,8 @@ class CropRecommendationEnv(gym.Env):
 
     self.current_state = None
     self.current_month = 1
-    self.active_crop = None
-    self.growth_elapsed = 0
-    self.target_months = 0
+    self.passed_months = 0
+    self.target_months = 36
 
   def load_labels(self, label_encoder_path="models/label_encoder.pkl"):
     """
@@ -223,7 +267,7 @@ class CropRecommendationEnv(gym.Env):
       np.array(months_to_grow, dtype=np.int32)
     )
 
-  def update_state(self, action: int):
+  def update_state(self, action: int, total_months: int):
     """
     Updates the environment state for the next month:
     - Reduces soil macronutrients (N, P, K at indices 22-24) based on crop uptake.
@@ -231,20 +275,19 @@ class CropRecommendationEnv(gym.Env):
     - Updates season one-hot flags (indices 14-16) to align with the active month.
     """
     crop_name = self.crop_labels[action].strip().lower()
-    total_months = max(1, int(self.crop_months_to_grow[action]))
     uptake = self.nutrient_depletion_table.get(crop_name, {'N': 80.0, 'P': 30.0, 'K': 60.0})
 
     # Deplete nutrients per monthly step
-    monthly_n = uptake['N'] / total_months
-    monthly_p = uptake['P'] / total_months
-    monthly_k = uptake['K'] / total_months
+    monthly_n = uptake['N'] * total_months
+    monthly_p = uptake['P'] * total_months
+    monthly_k = uptake['K'] * total_months
 
     self.current_state[22] = np.clip(self.current_state[22] - monthly_n, self.observation_space.low[22], self.observation_space.high[22])
     self.current_state[23] = np.clip(self.current_state[23] - monthly_p, self.observation_space.low[23], self.observation_space.high[23])
     self.current_state[24] = np.clip(self.current_state[24] - monthly_k, self.observation_space.low[24], self.observation_space.high[24])
 
-    # Advance month (1 to 12)
-    self.current_month = (self.current_month % 12) + 1
+    # 1-indexed modular advance for total_months:
+    self.current_month = ((self.current_month - 1 + total_months) % 12) + 1
 
     # Update Season one-hot flags: Kharif (14), Rabi (15), Zaid (16)
     self.current_state[14:17] = 0.0
@@ -257,75 +300,102 @@ class CropRecommendationEnv(gym.Env):
 
     return self.current_state
 
+  def get_costs(self, active_crop: int, total_months: int):
+    crop_name = self.crop_labels[active_crop].strip().lower()
+    uptake = self.nutrient_depletion_table.get(crop_name, {'N': 80.0, 'P': 30.0, 'K': 60.0})
+    prices_fertilizer = {'N': 1.0, 'P': 2.0, 'K': 3.0}
+    costs = uptake['N'] * prices_fertilizer['N'] + uptake['P'] * prices_fertilizer['P'] + uptake['K'] * prices_fertilizer['K']
+    return costs, uptake
+
+  def check_weather_limits(self, active_crop: int):
+    crop_name = self.crop_labels[active_crop].strip().lower()
+    limits = db.get_crop_weather_limits(crop_name)
+    obj = {
+      'Temperature': 'remainder__Temperature',
+      'Rainfall': 'remainder__Rainfall',
+      'Humidity': 'remainder__Humidity',
+      'Soil pH': 'remainder__Soil_pH',
+      'Soil Moisture': 'remainder__Soil_Moisture'
+    }
+    for limit in limits:
+      code = obj[limit['name']]
+      idx = self.obs_idx[code]
+      if self.current_state[idx] < limit['v_min'] or self.current_state[idx] > limit['v_max']:
+        return False
+    
+    return True
+
   def reset(self, seed=None, options=None):
     super().reset(seed=seed)
+    self.passed_months = 0
     self.current_state = self.observation_space.sample().astype(np.float32)
 
-    # Determine start month
+    self.current_state[8:14] = 0.0
+    self.current_month = int(self.np_random.integers(1, 13))
     if options and "start_month" in options:
       self.current_month = int(options["start_month"])
-    elif self.current_state[14] == 1.0:
-      self.current_month = 7   # Kharif
-    elif self.current_state[15] == 1.0:
-      self.current_month = 11  # Rabi
-    elif self.current_state[16] == 1.0:
-      self.current_month = 4   # Zaid
-    else:
-      self.current_month = 1
 
-    self.active_crop = None
-    self.growth_elapsed = 0
-    self.target_months = 0
-    return self.current_state, {"current_month": self.current_month}
+    self.current_state[14:17] = 0.0
+    if self.current_month in (7, 8, 9, 10):
+      self.current_state[14] = 1.0
+    elif self.current_month in (11, 12, 1, 2, 3):
+      self.current_state[15] = 1.0
+    else:
+      self.current_state[16] = 1.0
+
+    return self.current_state.copy(), {"current_month": self.current_month}
 
   def step(self, action):
-    # Initialize growth cycle upon planting
-    if self.active_crop is None:
-      self.active_crop = int(action)
-      self.target_months = int(self.crop_months_to_grow[self.active_crop])
-      self.growth_elapsed = 0
+    active_crop = int(action)
+    prep_months = 1  # Land preparation period
+    total_cycle_months = int(self.crop_months_to_grow[active_crop]) + prep_months
 
-    self.growth_elapsed += 1
-    self.update_state(self.active_crop)
+    if (self.passed_months + total_cycle_months) > self.target_months:
+      terminated = True
+      truncated = False
+      info = {
+        "crop": self.crop_labels[active_crop],
+        "failure": "not_enough_months",
+        "current_month": self.current_month,
+        "passed_months": self.passed_months,
+      }
+      return self.current_state.copy(), -1.0, terminated, truncated, info
 
-    terminated = self.growth_elapsed >= self.target_months
+    if not self.check_weather_limits(active_crop):
+      fail_info = {
+        "crop": self.crop_labels[active_crop],
+        "failure": "weather_limit_exceeded",
+        "current_month": self.current_month,
+        "passed_months": self.passed_months,
+      }
+      return self.current_state.copy(), -1.0, True, False, fail_info
+    
+    features = self.current_state.copy().reshape(1, -1)
+    features[0, 8:14] = 0.0
+    features[0, 8 + active_crop] = 1.0
+    
+    predicted_yield_ton_ha = max(0.0, float(self.yield_model.predict(features, is_preprocesed=True)[0]))
+    gross_revenue = predicted_yield_ton_ha * self.crop_market_prices[active_crop]
+    costs, fertilizer_uptake = self.get_costs(active_crop, total_cycle_months)
+    net_profit = gross_revenue - costs
+    reward = float(net_profit / total_cycle_months / 100.0)  # Scale for network stability
+
+    self.update_state(active_crop, total_cycle_months)
+    self.passed_months += total_cycle_months
+
+    info = {
+      "crop": self.crop_labels[active_crop],
+      "predicted_yield_ton_ha": predicted_yield_ton_ha,
+      "net_profit": net_profit,
+      "current_month": self.current_month,
+      "passed_months": self.passed_months,
+      "total_cycle_months": total_cycle_months,
+      "fertilizer_uptake": fertilizer_uptake
+    }
+
+    min_cycle = int(np.min(self.crop_months_to_grow)) + prep_months
+    remaining_months = self.target_months - self.passed_months
+    terminated = self.passed_months == self.target_months or remaining_months < min_cycle
     truncated = False
 
-    if terminated:
-      # Harvest at maturity
-      features = self.current_state.copy().reshape(1, -1)
-      features[0, 8:14] = 0.0
-      features[0, 8 + self.active_crop] = 1.0
-
-      if self.yield_model is not None and hasattr(self.yield_model, 'predict'):
-        predicted_yield_ton_ha = float(self.yield_model.predict(features, is_preprocesed=True)[0])
-      else:
-        predicted_yield_ton_ha = 5.0
-      predicted_yield_ton_ha = max(0.0, predicted_yield_ton_ha)
-
-      gross_revenue = predicted_yield_ton_ha * self.crop_market_prices[self.active_crop]
-      net_profit = gross_revenue - self.crop_input_costs[self.active_crop]
-      reward = net_profit / 100.0
-
-      info = {
-        "crop": self.crop_labels[self.active_crop],
-        "predicted_yield_ton_ha": predicted_yield_ton_ha,
-        "net_profit": net_profit,
-        "current_month": self.current_month,
-        "months_grown": self.growth_elapsed,
-        "harvested": True
-      }
-
-      # Reset active crop cycle on termination
-      self.active_crop = None
-      self.growth_elapsed = 0
-    else:
-      reward = 0.0
-      info = {
-        "crop": self.crop_labels[self.active_crop],
-        "growth_progress": f"{self.growth_elapsed}/{self.target_months}",
-        "current_month": self.current_month,
-        "harvested": False
-      }
-
-    return self.current_state, reward, terminated, truncated, info
+    return self.current_state.copy(), reward, terminated, truncated, info

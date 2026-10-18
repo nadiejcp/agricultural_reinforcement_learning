@@ -61,6 +61,15 @@ class ConsultDatabase:
     """
     return self.consult_all(query)
 
+  def get_crop_weather_limits(self, crop_id):
+    query = """
+      SELECT w.name as name, w.unit, wl.limit_min as v_min, wl.limit_max as v_max
+      FROM weather_limits wl
+      JOIN weather w ON wl.weather_id = w.id
+      WHERE wl.crop_id = %s
+    """
+    return self.consult_all(query, (crop_id,))
+
   def insert(self, query, params=None):
     if not self.cursor:
       self.connect()
