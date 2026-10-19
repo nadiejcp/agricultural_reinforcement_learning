@@ -18,34 +18,25 @@ class CropRecommendationEnv(gym.Env):
     5: "categorical__Irrigation_Type_Drip",
     6: "categorical__Irrigation_Type_Rainfed",
     7: "categorical__Irrigation_Type_Sprinkler",
-    8: "categorical__Crop_Type_Cotton",
-    9: "categorical__Crop_Type_Maize",
-    10: "categorical__Crop_Type_Potato",
-    11: "categorical__Crop_Type_Rice",
-    12: "categorical__Crop_Type_Sugarcane",
-    13: "categorical__Crop_Type_Wheat",
-    14: "categorical__Season_Kharif",
-    15: "categorical__Season_Rabi",
-    16: "categorical__Season_Zaid",
-    17: "categorical__Region_Central",
-    18: "categorical__Region_East",
-    19: "categorical__Region_North",
-    20: "categorical__Region_South",
-    21: "categorical__Region_West",
-    22: "remainder__N",
-    23: "remainder__P",
-    24: "remainder__K",
-    25: "remainder__Soil_pH",
-    26: "remainder__Soil_Moisture",
-    27: "remainder__Organic_Carbon",
-    28: "remainder__Temperature",
-    29: "remainder__Humidity",
-    30: "remainder__Rainfall",
-    31: "remainder__Sunlight_Hours",
-    32: "remainder__Wind_Speed",
-    33: "remainder__Altitude",
-    34: "remainder__Fertilizer_Used",
-    35: "remainder__Pesticide_Used",
+    8: "categorical__Crop_Type_Maize",
+    9: "categorical__Crop_Type_Potato",
+    10: "categorical__Crop_Type_Rice",
+    11: "categorical__Crop_Type_Sugarcane",
+    12: "categorical__Crop_Type_Wheat",
+    13: "remainder__N",
+    14: "remainder__P",
+    15: "remainder__K",
+    16: "remainder__Soil_pH",
+    17: "remainder__Soil_Moisture",
+    18: "remainder__Organic_Carbon",
+    19: "remainder__Temperature",
+    20: "remainder__Humidity",
+    21: "remainder__Rainfall",
+    22: "remainder__Sunlight_Hours",
+    23: "remainder__Wind_Speed",
+    24: "remainder__Altitude",
+    25: "remainder__Fertilizer_Used",
+    26: "remainder__Pesticide_Used",
   }
   # Enable bidirectional lookup: variable name -> index (with and without prefix)
   OBS_IDX.update({v: k for k, v in list(OBS_IDX.items())})
@@ -55,6 +46,7 @@ class CropRecommendationEnv(gym.Env):
   def __init__(self, model=None, label_encoder_path="models/label_encoder.pkl", x_train_path="data/X_train.pkl", use_db=True):
     super(CropRecommendationEnv, self).__init__()
     self.obs_idx = self.OBS_IDX
+    self.use_db = use_db
     
     root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     if label_encoder_path and not os.path.isabs(label_encoder_path):
@@ -83,13 +75,14 @@ class CropRecommendationEnv(gym.Env):
       low = np.min(x_data, axis=0).astype(np.float32)
       high = np.max(x_data, axis=0).astype(np.float32)
     else:
-      low = np.zeros(36, dtype=np.float32)
-      low[22:25] = [30.0, 15.0, 20.0]  # Min N, P, K
-      low[25] = 4.8                   # Min pH
-      high = np.ones(36, dtype=np.float32)
-      high[22:25] = [179.0, 99.0, 149.0] # Max N, P, K
-      high[25] = 8.2                     # Max pH
-      high[30] = 3000.0                  # Max rainfall
+      num_features = len([k for k in self.OBS_IDX if isinstance(k, int)])
+      low = np.zeros(num_features, dtype=np.float32)
+      low[self.obs_idx["N"]:self.obs_idx["K"] + 1] = [30.0, 15.0, 20.0]  # Min N, P, K
+      low[self.obs_idx["Soil_pH"]] = 4.8                   # Min pH
+      high = np.ones(num_features, dtype=np.float32)
+      high[self.obs_idx["N"]:self.obs_idx["K"] + 1] = [179.0, 99.0, 149.0] # Max N, P, K
+      high[self.obs_idx["Soil_pH"]] = 8.2                     # Max pH
+      high[self.obs_idx["Rainfall"]] = 3000.0                  # Max rainfall
     self.observation_space = spaces.Box(low=low, high=high, dtype=np.float32)
     
     # 5. Crop nutrient uptake specifications (kg/ha over full growth cycle)
@@ -115,14 +108,13 @@ class CropRecommendationEnv(gym.Env):
         print(f"Warning: Could not load label encoder from {label_encoder_path}: {e}")
 
     # Fallback to default crop labels
-    return ['Cotton', 'Maize', 'Potato', 'Rice', 'Sugarcane', 'Wheat']
+    return ['Maize', 'Potato', 'Rice', 'Sugarcane', 'Wheat']
 
   def load_nutrient_targets(self, use_db=True):
     """
     Retrieves nutrient uptake targets (kg/ha) from database, falling back to literature midpoints.
     """
     default_uptake = {
-      'cotton': {'N': 150.0, 'P': 50.0, 'K': 140.0},
       'maize': {'N': 185.0, 'P': 75.0, 'K': 170.0},
       'potato': {'N': 170.0, 'P': 62.5, 'K': 260.0},
       'rice': {'N': 130.0, 'P': 47.5, 'K': 150.0},
@@ -171,19 +163,19 @@ class CropRecommendationEnv(gym.Env):
     ft = str(fertilizer_type).strip().upper()
     if ft in ('N', 'NITROGEN'):
       nutrient_key = 'N'
-      state_idx = 22
+      state_idx = self.obs_idx['N']
       default_eff_soil = 0.30
       default_fue = 0.50
-      default_org_min = 10.0 * float(self.current_state[27]) if self.current_state is not None else 10.0
+      default_org_min = 10.0 * float(self.current_state[self.obs_idx['Organic_Carbon']]) if self.current_state is not None else 10.0
     elif ft in ('P', 'PHOSPHORUS', 'PHOSPHATE', 'P2O5'):
       nutrient_key = 'P'
-      state_idx = 23
+      state_idx = self.obs_idx['P']
       default_eff_soil = 0.20
       default_fue = 0.20
       default_org_min = 0.0
     elif ft in ('K', 'POTASSIUM', 'POTASH', 'K2O'):
       nutrient_key = 'K'
-      state_idx = 24
+      state_idx = self.obs_idx['K']
       default_eff_soil = 0.50
       default_fue = 0.50
       default_org_min = 0.0
@@ -251,9 +243,9 @@ class CropRecommendationEnv(gym.Env):
     market_prices = []
     input_costs = []
     months_to_grow = []
-    default_prices = {'cotton': 296.0, 'maize': 18.26, 'potato': 38.0, 'rice': 36.0, 'sugarcane': 41.18, 'wheat': 23.0}
-    default_costs = {'cotton': 148.0, 'maize': 18.26, 'potato': 760.0, 'rice': 108.0, 'sugarcane': 20.59, 'wheat': 69.0}
-    default_months = {'cotton': 6, 'maize': 4, 'potato': 3, 'rice': 5, 'sugarcane': 12, 'wheat': 4}
+    default_prices = {'maize': 18.26, 'potato': 38.0, 'rice': 36.0, 'sugarcane': 41.18, 'wheat': 23.0}
+    default_costs = {'maize': 18.26, 'potato': 760.0, 'rice': 108.0, 'sugarcane': 20.59, 'wheat': 69.0}
+    default_months = {'maize': 4, 'potato': 3, 'rice': 5, 'sugarcane': 12, 'wheat': 4}
 
     for label in self.crop_labels:
       lbl_clean = str(label).strip().lower()
@@ -282,21 +274,13 @@ class CropRecommendationEnv(gym.Env):
     monthly_p = uptake['P'] * total_months
     monthly_k = uptake['K'] * total_months
 
-    self.current_state[22] = np.clip(self.current_state[22] - monthly_n, self.observation_space.low[22], self.observation_space.high[22])
-    self.current_state[23] = np.clip(self.current_state[23] - monthly_p, self.observation_space.low[23], self.observation_space.high[23])
-    self.current_state[24] = np.clip(self.current_state[24] - monthly_k, self.observation_space.low[24], self.observation_space.high[24])
+    n_idx, p_idx, k_idx = self.obs_idx['N'], self.obs_idx['P'], self.obs_idx['K']
+    self.current_state[n_idx] = np.clip(self.current_state[n_idx] - monthly_n, self.observation_space.low[n_idx], self.observation_space.high[n_idx])
+    self.current_state[p_idx] = np.clip(self.current_state[p_idx] - monthly_p, self.observation_space.low[p_idx], self.observation_space.high[p_idx])
+    self.current_state[k_idx] = np.clip(self.current_state[k_idx] - monthly_k, self.observation_space.low[k_idx], self.observation_space.high[k_idx])
 
     # 1-indexed modular advance for total_months:
     self.current_month = ((self.current_month - 1 + total_months) % 12) + 1
-
-    # Update Season one-hot flags: Kharif (14), Rabi (15), Zaid (16)
-    self.current_state[14:17] = 0.0
-    if self.current_month in (7, 8, 9, 10):
-      self.current_state[14] = 1.0  # Kharif (monsoon)
-    elif self.current_month in (11, 12, 1, 2, 3):
-      self.current_state[15] = 1.0  # Rabi (winter)
-    else:
-      self.current_state[16] = 1.0  # Zaid (summer transition)
 
     return self.current_state
 
@@ -308,40 +292,54 @@ class CropRecommendationEnv(gym.Env):
     return costs, uptake
 
   def check_weather_limits(self, active_crop: int):
-    crop_name = self.crop_labels[active_crop].strip().lower()
-    limits = db.get_crop_weather_limits(crop_name)
-    obj = {
-      'Temperature': 'remainder__Temperature',
-      'Rainfall': 'remainder__Rainfall',
-      'Humidity': 'remainder__Humidity',
-      'Soil pH': 'remainder__Soil_pH',
-      'Soil Moisture': 'remainder__Soil_Moisture'
-    }
-    for limit in limits:
-      code = obj[limit['name']]
-      idx = self.obs_idx[code]
-      if self.current_state[idx] < limit['v_min'] or self.current_state[idx] > limit['v_max']:
-        return False
+    if not self.use_db:
+      return True
+    try:
+      crop_name = self.crop_labels[active_crop].strip().lower()
+      limits = db.get_crop_weather_limits(crop_name)
+      obj = {
+        'Temperature': 'remainder__Temperature',
+        'Rainfall': 'remainder__Rainfall',
+        'Humidity': 'remainder__Humidity',
+        'Soil pH': 'remainder__Soil_pH',
+        'Soil Moisture': 'remainder__Soil_Moisture'
+      }
+      for limit in limits:
+        code = obj[limit['name']]
+        idx = self.obs_idx[code]
+        if self.current_state[idx] < limit['v_min'] or self.current_state[idx] > limit['v_max']:
+          return False
+    except Exception:
+      return True
     
     return True
+
+  def action_masks(self) -> np.ndarray:
+    """
+    Returns a boolean mask of shape (num_crops,) where True means the crop:
+    1. Fits within the remaining time budget (passed_months + cycle <= target_months).
+    2. Meets current climate/weather constraints.
+    """
+    mask = np.zeros(len(self.crop_labels), dtype=bool)
+    prep_months = 1
+
+    for crop_idx in range(len(self.crop_labels)):
+      total_cycle = int(self.crop_months_to_grow[crop_idx]) + prep_months
+      fits_time = (self.passed_months + total_cycle) <= self.target_months
+      viable_weather = self.check_weather_limits(crop_idx)
+      mask[crop_idx] = fits_time and viable_weather
+
+    return mask
 
   def reset(self, seed=None, options=None):
     super().reset(seed=seed)
     self.passed_months = 0
     self.current_state = self.observation_space.sample().astype(np.float32)
 
-    self.current_state[8:14] = 0.0
+    self.current_state[8:13] = 0.0
     self.current_month = int(self.np_random.integers(1, 13))
     if options and "start_month" in options:
       self.current_month = int(options["start_month"])
-
-    self.current_state[14:17] = 0.0
-    if self.current_month in (7, 8, 9, 10):
-      self.current_state[14] = 1.0
-    elif self.current_month in (11, 12, 1, 2, 3):
-      self.current_state[15] = 1.0
-    else:
-      self.current_state[16] = 1.0
 
     return self.current_state.copy(), {"current_month": self.current_month}
 
@@ -361,7 +359,13 @@ class CropRecommendationEnv(gym.Env):
       }
       return self.current_state.copy(), -1.0, terminated, truncated, info
 
+    min_cycle = int(np.min(self.crop_months_to_grow)) + prep_months
+
     if not self.check_weather_limits(active_crop):
+      self.current_month = ((self.current_month + prep_months) % 12) + 1
+      self.passed_months += prep_months + 1
+      remaining_months = self.target_months - self.passed_months
+      terminated = self.passed_months == self.target_months or remaining_months < min_cycle
       fail_info = {
         "crop": self.crop_labels[active_crop],
         "failure": "weather_limit_exceeded",
@@ -371,10 +375,15 @@ class CropRecommendationEnv(gym.Env):
       return self.current_state.copy(), -1.0, True, False, fail_info
     
     features = self.current_state.copy().reshape(1, -1)
-    features[0, 8:14] = 0.0
-    features[0, 8 + active_crop] = 1.0
-    
+    features[0, 8:13] = 0.0
+    crop_col = f"categorical__Crop_Type_{self.crop_labels[active_crop]}"
+    if crop_col in self.obs_idx:
+      features[0, self.obs_idx[crop_col]] = 1.0
+    else:
+      features[0, 8 + active_crop] = 1.0
+      
     predicted_yield_ton_ha = max(0.0, float(self.yield_model.predict(features, is_preprocesed=True)[0]))
+      
     gross_revenue = predicted_yield_ton_ha * self.crop_market_prices[active_crop]
     costs, fertilizer_uptake = self.get_costs(active_crop, total_cycle_months)
     net_profit = gross_revenue - costs
@@ -393,9 +402,8 @@ class CropRecommendationEnv(gym.Env):
       "fertilizer_uptake": fertilizer_uptake
     }
 
-    min_cycle = int(np.min(self.crop_months_to_grow)) + prep_months
+    truncated = False
     remaining_months = self.target_months - self.passed_months
     terminated = self.passed_months == self.target_months or remaining_months < min_cycle
-    truncated = False
 
     return self.current_state.copy(), reward, terminated, truncated, info
