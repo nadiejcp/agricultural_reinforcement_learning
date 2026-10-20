@@ -59,3 +59,20 @@ CREATE TABLE nutrient_consumption (
   FOREIGN KEY (crop_id) REFERENCES crops(id),
   FOREIGN KEY (nutrient_id) REFERENCES nutrients(id)
 );
+
+CREATE TABLE fertilizers (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(255) NOT NULL,
+  description VARCHAR(255) NOT NULL,
+  value_in_market DECIMAL(5, 2) NOT NULL,
+  units VARCHAR(10) NOT NULL
+);
+
+CREATE TABLE fertilizer_composition (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  fertilizer_id INT NOT NULL,
+  nutrient_id INT NOT NULL,
+  percentage_of_nutrient DECIMAL(5, 2) NOT NULL,
+  FOREIGN KEY (fertilizer_id) REFERENCES fertilizers(id),
+  FOREIGN KEY (nutrient_id) REFERENCES nutrients(id)
+);

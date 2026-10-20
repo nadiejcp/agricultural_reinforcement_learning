@@ -77,3 +77,16 @@ VALUES
 (5, 1, 100, 150),
 (5, 2, 40, 60),
 (5, 3, 80, 140);
+
+INSERT INTO fertilizers (id, name, description, value_in_market, units)
+VALUES
+(1, 'Urea', 'Urea is a fertilizer that is rich in nitrogen.', 0.5435, 'kg'),
+(2, 'Fosfato Diamónico - DAP', 'DAP is a fertilizer that is rich in phosphorus and nitrogen.', 0.7287, 'kg'),
+(3, 'Muriato de Potasio - MOP', 'MOP is a fertilizer that is rich in potassium.', 0.3865, 'kg');
+
+INSERT INTO fertilizer_composition (fertilizer_id, nutrient_id, percentage_of_nutrient)
+VALUES
+(1, 1, 46),
+(2, 1, 18),
+(2, 2, 46),
+(3, 3, 60);

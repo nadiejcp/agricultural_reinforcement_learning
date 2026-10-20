@@ -44,7 +44,7 @@ class ConsultDatabase:
 
   def get_crop_prices_and_costs(self):
     query = """
-      SELECT c.id, c.name, c.months_to_grow, co.units, co.price_per_unit, co.units_produced, co.units_required, co.year
+      SELECT c.name, c.months_to_grow, co.units_required
       FROM crops c
       LEFT JOIN costs co ON c.id = co.crop_id
       ORDER BY c.id
@@ -70,6 +70,15 @@ class ConsultDatabase:
     """
     return self.consult_all(query, (crop_id,))
 
+  def get_fertilizer_prices(self):
+    query = """
+      SELECT v.value_in_market, n.name as nutrient, fc.percentage as p, v.name as fertilizer
+      FROM fertilizers v
+      JOIN fertilizer_composition fc ON v.id = fc.fertilizer_id
+      JOIN nutrients n ON fc.nutrient_id = n.id
+    """
+    return self.consult_all(query)
+  
   def insert(self, query, params=None):
     if not self.cursor:
       self.connect()

@@ -6,6 +6,7 @@ import gymnasium as gym
 from gymnasium import spaces
 import numpy as np
 from consults.consult_database import db
+from src.simulator.price_model import Price_Model
 
 class CropRecommendationEnv(gym.Env):
 
@@ -43,10 +44,9 @@ class CropRecommendationEnv(gym.Env):
   OBS_IDX.update({v.split("__")[-1]: k for k, v in list(OBS_IDX.items()) if isinstance(k, int) and "__" in v})
   obs_idx = OBS_IDX
 
-  def __init__(self, model=None, label_encoder_path="models/label_encoder.pkl", x_train_path="data/X_train.pkl", use_db=True):
+  def __init__(self, model=None, label_encoder_path="models/label_encoder.pkl", x_train_path="data/X_train.pkl"):
     super(CropRecommendationEnv, self).__init__()
     self.obs_idx = self.OBS_IDX
-    self.use_db = use_db
     
     root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     if label_encoder_path and not os.path.isabs(label_encoder_path):
@@ -66,8 +66,9 @@ class CropRecommendationEnv(gym.Env):
     self.action_space = spaces.Discrete(len(self.crop_labels))
     
     # 3. Load prices, costs, and months to grow from database (with fallback)
-    self.crop_market_prices, self.crop_input_costs, self.crop_months_to_grow = self.load_prices_and_costs(use_db=use_db)
-    self.nutrient_uptake_targets = self.load_nutrient_targets(use_db=use_db)
+    self.crop_units_req, self.crop_months_to_grow, self.min_cycle = self.load_prices_and_costs()
+
+    self.nutrient_uptake_targets = self.load_nutrient_targets()
     
     # 4. State space derived from X_train.pkl
     if x_train_path and os.path.exists(x_train_path):
@@ -92,6 +93,8 @@ class CropRecommendationEnv(gym.Env):
     self.current_month = 1
     self.passed_months = 0
     self.target_months = 36
+    self.episode_crop_history = []
+    self.price_model = Price_Model()
 
   def load_labels(self, label_encoder_path="models/label_encoder.pkl"):
     """
@@ -110,33 +113,25 @@ class CropRecommendationEnv(gym.Env):
     # Fallback to default crop labels
     return ['Maize', 'Potato', 'Rice', 'Sugarcane', 'Wheat']
 
-  def load_nutrient_targets(self, use_db=True):
+  def load_nutrient_targets(self):
     """
     Retrieves nutrient uptake targets (kg/ha) from database, falling back to literature midpoints.
     """
-    default_uptake = {
-      'maize': {'N': 185.0, 'P': 75.0, 'K': 170.0},
-      'potato': {'N': 170.0, 'P': 62.5, 'K': 260.0},
-      'rice': {'N': 130.0, 'P': 47.5, 'K': 150.0},
-      'sugarcane': {'N': 240.0, 'P': 90.0, 'K': 350.0},
-      'wheat': {'N': 125.0, 'P': 50.0, 'K': 110.0},
-    }
     targets = {}
-    if use_db:
-      try:
-        nutrient_map = {1: 'N', 2: 'P', 3: 'K'}
-        records = db.get_crop_nutrient_consumption()
-        for row in records:
-          c_name = str(row.get('crop_name', '')).strip().lower()
-          n_id = row.get('nutrient_id')
-          n_key = nutrient_map.get(n_id, str(row.get('nutrient_name', ''))[:1].upper())
-          min_amt = float(row.get('min_amount', 0.0) or 0.0)
-          max_amt = float(row.get('max_amount', 0.0) or 0.0)
-          if c_name not in targets:
-            targets[c_name] = {}
-          targets[c_name][n_key] = (min_amt + max_amt) / 2.0
-      except Exception as e:
-        print(f"Notice: Database query for nutrient targets skipped ({e}). Falling back to local configuration.")
+    try:
+      nutrient_map = {1: 'N', 2: 'P', 3: 'K'}
+      records = db.get_crop_nutrient_consumption()
+      for row in records:
+        c_name = str(row['crop_name']).strip().lower()
+        n_id = row['nutrient_id']
+        n_key = nutrient_map.get(n_id, str(row['nutrient_name'])[:1].upper())
+        min_amt = float(row['min_amount'] or 0.0)
+        max_amt = float(row['max_amount'] or 0.0)
+        if c_name not in targets:
+          targets[c_name] = {}
+        targets[c_name][n_key] = (min_amt + max_amt) / 2.0
+    except Exception as e:
+      print(f"Notice: Database query for nutrient targets skipped ({e}). Falling back to local configuration.")
     return targets if targets else default_uptake
 
   def get_fertilizer_consumption(
@@ -197,67 +192,27 @@ class CropRecommendationEnv(gym.Env):
     fertilizer_req = (uptake_target - (soil_available * eff_soil) - org_min) / fue_val
     return float(max(0.0, fertilizer_req))
 
-  def load_prices_and_costs(self, use_db=True):
+  def load_prices_and_costs(self):
     """
     Retrieves prices, input costs, and growth duration from the database,
     falling back to local configuration / defaults if the database is unavailable.
     """
-    prices_map = {}
-    costs_map = {}
+    units_req = {}
     months_map = {}
+    min_cycle = 99
+    try:
+      records = db.get_crop_prices_and_costs()
+      for row in records:
+        name = str(row['name']).strip().lower()
+        months_to_grow = int(row.get('months_to_grow', 0) or 0)
+        months_map[name] = months_to_grow
+        units_req[name] = float(row.get('units_required', 1.0) or 1.0)
+        if months_to_grow < min_cycle:
+          min_cycle = months_to_grow
+    except Exception as e:
+      print(f"Notice: Database query for prices/costs skipped ({e}). Falling back to local configuration.")
 
-    if use_db:
-      try:
-        records = db.get_crop_prices_and_costs()
-        for row in records:
-          name = str(row['name']).strip().lower()
-          price_per_unit = float(row.get('price_per_unit', 0.0) or 0.0)
-          units_req = float(row.get('units_required', 1.0) or 1.0)
-          months = int(row.get('months_to_grow', 0) or 0)
-
-          prices_map[name] = price_per_unit
-          costs_map[name] = price_per_unit * units_req
-          if months > 0:
-            months_map[name] = months
-      except Exception as e:
-        print(f"Notice: Database query for prices/costs skipped ({e}). Falling back to local configuration.")
-
-    # Fallback to config/crop_prices.json if database gave no records
-    if not prices_map:
-      config_paths = ["config/crop_prices.json", "../config/crop_prices.json"]
-      for cp in config_paths:
-        if os.path.exists(cp):
-          try:
-            with open(cp, "r") as f:
-              data = json.load(f)
-              for k, v in data.items():
-                prices_map[k.lower()] = float(v.get("price", 0.0))
-                costs_map[k.lower()] = float(v.get("cost", 0.0))
-                if "months_to_grow" in v:
-                  months_map[k.lower()] = int(v.get("months_to_grow"))
-            break
-          except Exception:
-            pass
-
-    # Build aligned numpy arrays for action indices
-    market_prices = []
-    input_costs = []
-    months_to_grow = []
-    default_prices = {'maize': 18.26, 'potato': 38.0, 'rice': 36.0, 'sugarcane': 41.18, 'wheat': 23.0}
-    default_costs = {'maize': 18.26, 'potato': 760.0, 'rice': 108.0, 'sugarcane': 20.59, 'wheat': 69.0}
-    default_months = {'maize': 4, 'potato': 3, 'rice': 5, 'sugarcane': 12, 'wheat': 4}
-
-    for label in self.crop_labels:
-      lbl_clean = str(label).strip().lower()
-      market_prices.append(prices_map.get(lbl_clean, default_prices.get(lbl_clean, 200.0)))
-      input_costs.append(costs_map.get(lbl_clean, default_costs.get(lbl_clean, 500.0)))
-      months_to_grow.append(months_map.get(lbl_clean, default_months.get(lbl_clean, 4)))
-
-    return (
-      np.array(market_prices, dtype=np.float32),
-      np.array(input_costs, dtype=np.float32),
-      np.array(months_to_grow, dtype=np.int32)
-    )
+    return units_req, months_map, min_cycle
 
   def update_state(self, action: int, total_months: int):
     """
@@ -286,14 +241,34 @@ class CropRecommendationEnv(gym.Env):
 
   def get_costs(self, active_crop: int, total_months: int):
     crop_name = self.crop_labels[active_crop].strip().lower()
-    uptake = self.nutrient_depletion_table.get(crop_name, {'N': 80.0, 'P': 30.0, 'K': 60.0})
-    prices_fertilizer = {'N': 1.0, 'P': 2.0, 'K': 3.0}
-    costs = uptake['N'] * prices_fertilizer['N'] + uptake['P'] * prices_fertilizer['P'] + uptake['K'] * prices_fertilizer['K']
+    uptake = self.nutrient_depletion_table.get(crop_name)
+    prices_fertilizer = db.get_fertilizer_prices()
+    required_values = {
+      'P': [0, 0], #first is total weight in kg, second is value in dollars per kg
+      'K': [0, 0],
+      'N': [0, 0]
+    }
+    if uptake['P']:
+      for pf in prices_fertilizer:
+        if 'DAP' in pf.fertilizer and pf.nutrient == 'Phosphorus':
+          required_values['P'] = [100 * uptake['P'] / pf.p, pf.value_in_market]
+        if 'Urea' in pf.fertilizer and pf.nutrient == 'Nitrogen':
+          required_values['N'] = [100 * uptake['N'] / pf.p, pf.value_in_market]
+        if 'MOP' in pf.fertilizer and pf.nutrient == 'Potassium':
+          required_values['K'] = [100 * uptake['K'] / pf.p, pf.value_in_market]
+      
+      for pf in prices_fertilizer:
+        if 'DAP' in pf.fertilizer and pf.nutrient == 'Nitrogen':
+          required_values['N'][0] -= required_values['P'][0] * pf.p / 100
+
+    costs = 0
+
+    for key in required_values:
+      costs += required_values[key][0] * required_values[key][1]
+
     return costs, uptake
 
   def check_weather_limits(self, active_crop: int):
-    if not self.use_db:
-      return True
     try:
       crop_name = self.crop_labels[active_crop].strip().lower()
       limits = db.get_crop_weather_limits(crop_name)
@@ -333,20 +308,28 @@ class CropRecommendationEnv(gym.Env):
 
   def reset(self, seed=None, options=None):
     super().reset(seed=seed)
-    self.passed_months = 0
     self.current_state = self.observation_space.sample().astype(np.float32)
 
     self.current_state[8:13] = 0.0
     self.current_month = int(self.np_random.integers(1, 13))
     if options and "start_month" in options:
       self.current_month = int(options["start_month"])
+    self.episode_crop_history = []
+    self.passed_months = 0
+    self.target_months = 36
 
     return self.current_state.copy(), {"current_month": self.current_month}
 
   def step(self, action):
     active_crop = int(action)
+    selected_crop = self.crop_labels[active_crop]
     prep_months = 1  # Land preparation period
-    total_cycle_months = int(self.crop_months_to_grow[active_crop]) + prep_months
+    total_cycle_months = int(self.crop_months_to_grow[selected_crop]) + prep_months
+
+    self.episode_crop_history.append({
+      "crop": self.crop_labels[active_crop],
+      "duration": total_cycle_months
+    })
 
     if (self.passed_months + total_cycle_months) > self.target_months:
       terminated = True
@@ -354,25 +337,25 @@ class CropRecommendationEnv(gym.Env):
       info = {
         "crop": self.crop_labels[active_crop],
         "failure": "not_enough_months",
-        "current_month": self.current_month,
+        "crop_history": self.episode_crop_history,
         "passed_months": self.passed_months,
+        "total_cycle_months": total_cycle_months,
+        "target_months": self.target_months,
       }
-      return self.current_state.copy(), -1.0, terminated, truncated, info
-
-    min_cycle = int(np.min(self.crop_months_to_grow)) + prep_months
+      return self.current_state.copy(), -1.0, terminated, truncated, info\
 
     if not self.check_weather_limits(active_crop):
       self.current_month = ((self.current_month + prep_months) % 12) + 1
       self.passed_months += prep_months + 1
       remaining_months = self.target_months - self.passed_months
-      terminated = self.passed_months == self.target_months or remaining_months < min_cycle
+      terminated = self.passed_months == self.target_months or remaining_months < self.min_cycle
       fail_info = {
         "crop": self.crop_labels[active_crop],
         "failure": "weather_limit_exceeded",
-        "current_month": self.current_month,
+        "crop_history": self.episode_crop_history,
         "passed_months": self.passed_months,
       }
-      return self.current_state.copy(), -1.0, True, False, fail_info
+      return self.current_state.copy(), -1.0, terminated, False, fail_info
     
     features = self.current_state.copy().reshape(1, -1)
     features[0, 8:13] = 0.0
@@ -384,7 +367,7 @@ class CropRecommendationEnv(gym.Env):
       
     predicted_yield_ton_ha = max(0.0, float(self.yield_model.predict(features, is_preprocesed=True)[0]))
       
-    gross_revenue = predicted_yield_ton_ha * self.crop_market_prices[active_crop]
+    gross_revenue = predicted_yield_ton_ha * self.price_model.predict(active_crop, self.passed_months + total_cycle_months) #self.crop_market_prices[active_crop]
     costs, fertilizer_uptake = self.get_costs(active_crop, total_cycle_months)
     net_profit = gross_revenue - costs
     reward = float(net_profit / total_cycle_months / 100.0)  # Scale for network stability
@@ -396,7 +379,7 @@ class CropRecommendationEnv(gym.Env):
       "crop": self.crop_labels[active_crop],
       "predicted_yield_ton_ha": predicted_yield_ton_ha,
       "net_profit": net_profit,
-      "current_month": self.current_month,
+      "crop_history": self.episode_crop_history,
       "passed_months": self.passed_months,
       "total_cycle_months": total_cycle_months,
       "fertilizer_uptake": fertilizer_uptake
@@ -404,6 +387,6 @@ class CropRecommendationEnv(gym.Env):
 
     truncated = False
     remaining_months = self.target_months - self.passed_months
-    terminated = self.passed_months == self.target_months or remaining_months < min_cycle
+    terminated = self.passed_months == self.target_months or remaining_months < self.min_cycle
 
     return self.current_state.copy(), reward, terminated, truncated, info

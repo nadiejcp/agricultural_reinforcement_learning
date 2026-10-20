@@ -4,6 +4,8 @@ from src.envs.crop_env import CropRecommendationEnv
 from src.agents.dqn_agents import create_dqn_agent
 from src.simulator.yield_model import Model
 
+from src.logger.logger import TerminationLoggerCallback
+
 def main():
   model = Model("xgb_regressor.pkl", "preprocessor.pkl")
   model.load("models")
@@ -13,9 +15,11 @@ def main():
 
   agent = create_dqn_agent(env)
 
+  term_logger = TerminationLoggerCallback(check_freq=5_000)
+
   total_timesteps = 50_000
   print(f"Training DQN Agent for {total_timesteps} steps...")
-  agent.learn(total_timesteps=total_timesteps)
+  agent.learn(total_timesteps=total_timesteps, callback=term_logger)
 
   save_path = "models/check_points/dqn_crop_model.pkl"
   agent.save(save_path)
@@ -43,6 +47,15 @@ def test():
   print(f"Recommended Crop: {env.crop_labels[int(action)]} (Action ID: {action})")
 
 if __name__ == "__main__":
-  #main()
-  test()
+  print('Select an option:')
+  print('1. Train Model')
+  print('2. Test Model')
+  print('0. Exit')
+  option = input('Enter option: ').strip()
+  while option == '1' or option == '2':
+    if option == '1':
+      main()
+    elif option == '2':
+      test()
+    option = input('Enter option: ').strip()
 
