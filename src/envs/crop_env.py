@@ -88,6 +88,8 @@ class CropRecommendationEnv(gym.Env):
     
     # 5. Crop nutrient uptake specifications (kg/ha over full growth cycle)
     self.nutrient_depletion_table = self.nutrient_uptake_targets
+    
+    self.fertilizer_prices = db.get_fertilizer_prices()
 
     self.current_state = None
     self.current_month = 1
@@ -242,24 +244,22 @@ class CropRecommendationEnv(gym.Env):
   def get_costs(self, active_crop: int, total_months: int):
     crop_name = self.crop_labels[active_crop].strip().lower()
     uptake = self.nutrient_depletion_table.get(crop_name)
-    prices_fertilizer = db.get_fertilizer_prices()
     required_values = {
       'P': [0, 0], #first is total weight in kg, second is value in dollars per kg
       'K': [0, 0],
       'N': [0, 0]
     }
-    if uptake['P']:
-      for pf in prices_fertilizer:
-        if 'DAP' in pf.fertilizer and pf.nutrient == 'Phosphorus':
-          required_values['P'] = [100 * uptake['P'] / pf.p, pf.value_in_market]
-        if 'Urea' in pf.fertilizer and pf.nutrient == 'Nitrogen':
-          required_values['N'] = [100 * uptake['N'] / pf.p, pf.value_in_market]
-        if 'MOP' in pf.fertilizer and pf.nutrient == 'Potassium':
-          required_values['K'] = [100 * uptake['K'] / pf.p, pf.value_in_market]
-      
-      for pf in prices_fertilizer:
-        if 'DAP' in pf.fertilizer and pf.nutrient == 'Nitrogen':
-          required_values['N'][0] -= required_values['P'][0] * pf.p / 100
+    for pf in self.fertilizer_prices:
+      if 'DAP' in pf['fertilizer'] and pf['nutrient'] == 'Phosphorus':
+        required_values['P'] = [100 * uptake['P'] / float(pf['p']), float(pf['value_in_market'])]
+      if 'Urea' in pf['fertilizer'] and pf['nutrient'] == 'Nitrogen':
+        required_values['N'] = [100 * uptake['N'] / float(pf['p']), float(pf['value_in_market'])]
+      if 'MOP' in pf['fertilizer'] and pf['nutrient'] == 'Potassium':
+        required_values['K'] = [100 * uptake['K'] / float(pf['p']), float(pf['value_in_market'])]
+    
+    for pf in self.fertilizer_prices:
+      if 'DAP' in pf['fertilizer'] and pf['nutrient'] == 'Nitrogen':
+        required_values['N'][0] -= required_values['P'][0] * float(pf['p']) / 100
 
     costs = 0
 
@@ -322,7 +322,7 @@ class CropRecommendationEnv(gym.Env):
 
   def step(self, action):
     active_crop = int(action)
-    selected_crop = self.crop_labels[active_crop]
+    selected_crop = self.crop_labels[active_crop].lower()
     prep_months = 1  # Land preparation period
     total_cycle_months = int(self.crop_months_to_grow[selected_crop]) + prep_months
 
@@ -367,7 +367,7 @@ class CropRecommendationEnv(gym.Env):
       
     predicted_yield_ton_ha = max(0.0, float(self.yield_model.predict(features, is_preprocesed=True)[0]))
       
-    gross_revenue = predicted_yield_ton_ha * self.price_model.predict(active_crop, self.passed_months + total_cycle_months) #self.crop_market_prices[active_crop]
+    gross_revenue = predicted_yield_ton_ha * 1000 * self.price_model.predict(selected_crop, self.passed_months + total_cycle_months) #self.crop_market_prices[active_crop]
     costs, fertilizer_uptake = self.get_costs(active_crop, total_cycle_months)
     net_profit = gross_revenue - costs
     reward = float(net_profit / total_cycle_months / 100.0)  # Scale for network stability

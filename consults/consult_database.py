@@ -61,18 +61,19 @@ class ConsultDatabase:
     """
     return self.consult_all(query)
 
-  def get_crop_weather_limits(self, crop_id):
+  def get_crop_weather_limits(self, crop_name):
     query = """
       SELECT w.name as name, w.unit, wl.limit_min as v_min, wl.limit_max as v_max
       FROM weather_limits wl
       JOIN weather w ON wl.weather_id = w.id
-      WHERE wl.crop_id = %s
+      JOIN crops c ON c.id = wl.crop_id
+      WHERE c.name = %s
     """
-    return self.consult_all(query, (crop_id,))
+    return self.consult_all(query, (crop_name,))
 
   def get_fertilizer_prices(self):
     query = """
-      SELECT v.value_in_market, n.name as nutrient, fc.percentage as p, v.name as fertilizer
+      SELECT v.value_in_market, n.name as nutrient, fc.percentage_of_nutrient as p, v.name as fertilizer
       FROM fertilizers v
       JOIN fertilizer_composition fc ON v.id = fc.fertilizer_id
       JOIN nutrients n ON fc.nutrient_id = n.id
