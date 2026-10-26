@@ -16,7 +16,7 @@ def train():
 
   agent = create_dqn_agent(env)
 
-  term_logger = TerminationLoggerCallback(check_freq=5_000)
+  term_logger = TerminationLoggerCallback(check_freq=5_000, csv_path="logs/training_metrics.csv")
 
   total_timesteps = 50_000
   print(f"Training DQN Agent for {total_timesteps} steps...")
