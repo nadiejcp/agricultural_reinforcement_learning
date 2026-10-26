@@ -44,13 +44,42 @@ class ConsultDatabase:
 
   def get_crop_prices_and_costs(self):
     query = """
-      SELECT c.id, c.name, co.units, co.price_per_unit, co.units_produced, co.units_required, co.year
+      SELECT c.name, c.months_to_grow, co.units_required
       FROM crops c
       LEFT JOIN costs co ON c.id = co.crop_id
       ORDER BY c.id
     """
     return self.consult_all(query)
 
+  def get_crop_nutrient_consumption(self):
+    query = """
+      SELECT nc.crop_id, c.name AS crop_name, nc.nutrient_id, n.name AS nutrient_name, nc.min_amount, nc.max_amount
+      FROM nutrient_consumption nc
+      JOIN crops c ON nc.crop_id = c.id
+      JOIN nutrients n ON nc.nutrient_id = n.id
+      ORDER BY nc.crop_id, nc.nutrient_id
+    """
+    return self.consult_all(query)
+
+  def get_crop_weather_limits(self, crop_name):
+    query = """
+      SELECT w.name as name, w.unit, wl.limit_min as v_min, wl.limit_max as v_max
+      FROM weather_limits wl
+      JOIN weather w ON wl.weather_id = w.id
+      JOIN crops c ON c.id = wl.crop_id
+      WHERE c.name = %s
+    """
+    return self.consult_all(query, (crop_name,))
+
+  def get_fertilizer_prices(self):
+    query = """
+      SELECT v.value_in_market, n.name as nutrient, fc.percentage_of_nutrient as p, v.name as fertilizer
+      FROM fertilizers v
+      JOIN fertilizer_composition fc ON v.id = fc.fertilizer_id
+      JOIN nutrients n ON fc.nutrient_id = n.id
+    """
+    return self.consult_all(query)
+  
   def insert(self, query, params=None):
     if not self.cursor:
       self.connect()

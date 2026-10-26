@@ -9,3 +9,5 @@ pyyaml
 mysql-connector-python
 stable-baselines3
 tensorboard
+prophet
+plotly
