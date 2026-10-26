@@ -5,6 +5,7 @@ from src.agents.dqn_agents import create_dqn_agent
 from src.simulator.yield_model import Model
 
 from src.logger.logger import TerminationLoggerCallback
+from src.audit_graphics.audit_graphics import generate_training_curves, generate_benchmark_plot, generate_season_heatmap
 
 def train():
   model = Model("xgb_regressor.pkl", "preprocessor.pkl")
@@ -55,16 +56,25 @@ def test():
   print(f"Soil & Climate Context: {np.round(test_obs, 2)}")
   print(f"Recommended Crop: {env.crop_labels[int(action)]} (Action ID: {action})")
 
+def generate_graphics():
+  generate_training_curves()
+  generate_benchmark_plot()
+  generate_season_heatmap()
+
 if __name__ == "__main__":
   print('Select an option:')
   print('1. Train Model')
   print('2. Test Model')
+  print('3. Generate Graphics')
   print('0. Exit')
   option = input('Enter option: ').strip()
-  while option == '1' or option == '2':
+  options = set([str(o) for o in range(1, 4)])
+  while option in options:
     if option == '1':
       train()
     elif option == '2':
       test()
+    elif option == '3':
+      generate_graphics()
     option = input('Enter option: ').strip()
 
