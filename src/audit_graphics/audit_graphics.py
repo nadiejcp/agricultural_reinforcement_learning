@@ -23,7 +23,7 @@ def get_latest_tensorboard_run(log_base="logs/dqn_tensorboard"):
           return r
     except Exception:
       continue
-  return os.path.join(log_base, "DQN_55")
+  return runs[0] if runs else os.path.join(log_base, "DQN_1")
 
 def get_default_env_and_agent(checkpoint_path="models/check_points/dqn_crop_model.pkl"):
   model = Model("xgb_regressor.pkl", "preprocessor.pkl")
