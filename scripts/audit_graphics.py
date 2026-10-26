@@ -25,7 +25,7 @@ def get_latest_tensorboard_run(log_base="logs/dqn_tensorboard"):
           return r
     except Exception:
       continue
-  return os.path.join(log_base, "DQN_55")
+  return runs[0] if runs else os.path.join(log_base, "DQN_1")
 
 def generate_training_curves(log_dir=None, output_path="notebooks/images/dqn_training_curves.png"):
   if log_dir is None:
