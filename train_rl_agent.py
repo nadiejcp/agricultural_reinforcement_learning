@@ -6,7 +6,7 @@ from src.simulator.yield_model import Model
 
 from src.logger.logger import TerminationLoggerCallback
 
-def main():
+def train():
   model = Model("xgb_regressor.pkl", "preprocessor.pkl")
   model.load("models")
 
@@ -34,13 +34,22 @@ def test():
   print("Creating DQN Agent...")
   agent = create_dqn_agent(env)
   
-  print("Loading DQN Agent...")
-  agent.load("models/check_points/dqn_crop_model.pkl")
+  agent = agent.load(
+    "models/check_points/dqn_crop_model.pkl",
+    env=env,
+    custom_objects={"observation_space": env.observation_space}
+  )
   
   print("Resetting Environment...")
   test_obs, _ = env.reset()
+
+  print("Retrieving proper crops via action_masks...")
+  action_mask = env.action_masks()
+  proper_crops = [env.crop_labels[i] for i, valid in enumerate(action_mask) if valid]
+  print(f"Proper Crops for Environment: {proper_crops if proper_crops else 'None viable (falling back to all crops)'}")
+
   print("Predicting Action...")
-  action, _states = agent.predict(test_obs, deterministic=True)
+  action, _states = agent.predict(test_obs, deterministic=True, action_masks=[action_mask])
   
   print("\n--- Test Recommendation ---")
   print(f"Soil & Climate Context: {np.round(test_obs, 2)}")
@@ -54,7 +63,7 @@ if __name__ == "__main__":
   option = input('Enter option: ').strip()
   while option == '1' or option == '2':
     if option == '1':
-      main()
+      train()
     elif option == '2':
       test()
     option = input('Enter option: ').strip()

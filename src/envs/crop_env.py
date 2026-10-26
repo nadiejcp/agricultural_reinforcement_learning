@@ -84,12 +84,19 @@ class CropRecommendationEnv(gym.Env):
       high[self.obs_idx["N"]:self.obs_idx["K"] + 1] = [179.0, 99.0, 149.0] # Max N, P, K
       high[self.obs_idx["Soil_pH"]] = 8.2                     # Max pH
       high[self.obs_idx["Rainfall"]] = 3000.0                  # Max rainfall
-    self.observation_space = spaces.Box(low=low, high=high, dtype=np.float32)
     
     # 5. Crop nutrient uptake specifications (kg/ha over full growth cycle)
     self.nutrient_depletion_table = self.nutrient_uptake_targets
-    
     self.fertilizer_prices = db.get_fertilizer_prices()
+    self.weather_limits = self.load_weather_limits_from_db()
+
+    for c_limits in self.weather_limits.values():
+      for code, (vmin, vmax) in c_limits.items():
+        if code in self.obs_idx:
+          idx = self.obs_idx[code]
+          low[idx] = min(low[idx], np.float32(vmin))
+          high[idx] = max(high[idx], np.float32(vmax))
+    self.observation_space = spaces.Box(low=low, high=high, dtype=np.float32)
 
     self.current_state = None
     self.current_month = 1
@@ -268,25 +275,47 @@ class CropRecommendationEnv(gym.Env):
 
     return costs, uptake
 
+  def load_weather_limits_from_db(self):
+    limits = {}
+    obj = {
+      'Temperature': 'remainder__Temperature',
+      'Rainfall': 'remainder__Rainfall',
+      'Humidity': 'remainder__Humidity',
+      'Soil pH': 'remainder__Soil_pH',
+      'Soil Moisture': 'remainder__Soil_Moisture'
+    }
+    default_limits = {
+      'maize': {'remainder__Temperature': (20.0, 30.0), 'remainder__Humidity': (50.0, 75.0), 'remainder__Rainfall': (500.0, 800.0), 'remainder__Soil_pH': (5.8, 7.0), 'remainder__Soil_Moisture': (65.0, 85.0)},
+      'potato': {'remainder__Temperature': (15.0, 20.0), 'remainder__Humidity': (60.0, 85.0), 'remainder__Rainfall': (400.0, 700.0), 'remainder__Soil_pH': (5.0, 6.5), 'remainder__Soil_Moisture': (70.0, 85.0)},
+      'rice': {'remainder__Temperature': (25.0, 33.0), 'remainder__Humidity': (70.0, 85.0), 'remainder__Rainfall': (900.0, 2000.0), 'remainder__Soil_pH': (5.5, 7.0), 'remainder__Soil_Moisture': (95.0, 100.0)},
+      'sugarcane': {'remainder__Temperature': (24.0, 30.0), 'remainder__Humidity': (60.0, 85.0), 'remainder__Rainfall': (1500.0, 2500.0), 'remainder__Soil_pH': (6.0, 7.5), 'remainder__Soil_Moisture': (70.0, 85.0)},
+      'wheat': {'remainder__Temperature': (15.0, 22.0), 'remainder__Humidity': (50.0, 70.0), 'remainder__Rainfall': (450.0, 650.0), 'remainder__Soil_pH': (6.0, 7.5), 'remainder__Soil_Moisture': (60.0, 80.0)},
+    }
+    for crop in self.crop_labels:
+      c_clean = crop.strip().lower()
+      limits[c_clean] = {}
+      try:
+        recs = db.get_crop_weather_limits(c_clean)
+        for r in recs:
+          if r['name'] in obj:
+            limits[c_clean][obj[r['name']]] = (float(r['v_min']), float(r['v_max']))
+      except Exception:
+        pass
+      if not limits[c_clean] and c_clean in default_limits:
+        limits[c_clean] = default_limits[c_clean]
+    return limits
+
   def check_weather_limits(self, active_crop: int):
     try:
       crop_name = self.crop_labels[active_crop].strip().lower()
-      limits = db.get_crop_weather_limits(crop_name)
-      obj = {
-        'Temperature': 'remainder__Temperature',
-        'Rainfall': 'remainder__Rainfall',
-        'Humidity': 'remainder__Humidity',
-        'Soil pH': 'remainder__Soil_pH',
-        'Soil Moisture': 'remainder__Soil_Moisture'
-      }
-      for limit in limits:
-        code = obj[limit['name']]
+      crop_bounds = self.weather_limits.get(crop_name, {})
+      for code, (vmin, vmax) in crop_bounds.items():
         idx = self.obs_idx[code]
-        if self.current_state[idx] < limit['v_min'] or self.current_state[idx] > limit['v_max']:
+        if self.current_state[idx] < vmin or self.current_state[idx] > vmax:
           return False
     except Exception:
       return True
-    
+
     return True
 
   def action_masks(self) -> np.ndarray:
@@ -299,7 +328,8 @@ class CropRecommendationEnv(gym.Env):
     prep_months = 1
 
     for crop_idx in range(len(self.crop_labels)):
-      total_cycle = int(self.crop_months_to_grow[crop_idx]) + prep_months
+      crop_name = self.crop_labels[crop_idx].strip().lower()
+      total_cycle = int(self.crop_months_to_grow.get(crop_name, self.min_cycle)) + prep_months
       fits_time = (self.passed_months + total_cycle) <= self.target_months
       viable_weather = self.check_weather_limits(crop_idx)
       mask[crop_idx] = fits_time and viable_weather
@@ -309,6 +339,12 @@ class CropRecommendationEnv(gym.Env):
   def reset(self, seed=None, options=None):
     super().reset(seed=seed)
     self.current_state = self.observation_space.sample().astype(np.float32)
+
+    # Sample weather variables within database limits for a chosen target crop, keeping other features as sampled
+    ref_crop = self.crop_labels[int(self.np_random.integers(0, len(self.crop_labels)))].strip().lower()
+    crop_bounds = self.weather_limits.get(ref_crop, {})
+    for code, (vmin, vmax) in crop_bounds.items():
+      self.current_state[self.obs_idx[code]] = float(self.np_random.uniform(vmin, vmax))
 
     self.current_state[8:13] = 0.0
     self.current_month = int(self.np_random.integers(1, 13))
@@ -348,7 +384,8 @@ class CropRecommendationEnv(gym.Env):
       self.current_month = ((self.current_month + prep_months) % 12) + 1
       self.passed_months += prep_months + 1
       remaining_months = self.target_months - self.passed_months
-      terminated = self.passed_months == self.target_months or remaining_months < self.min_cycle
+      can_grow_any = bool(np.any(self.action_masks()))
+      terminated = self.passed_months >= self.target_months or not can_grow_any
       fail_info = {
         "crop": self.crop_labels[active_crop],
         "failure": "weather_limit_exceeded",
@@ -387,6 +424,7 @@ class CropRecommendationEnv(gym.Env):
 
     truncated = False
     remaining_months = self.target_months - self.passed_months
-    terminated = self.passed_months == self.target_months or remaining_months < self.min_cycle
+    can_grow_any = bool(np.any(self.action_masks()))
+    terminated = self.passed_months >= self.target_months or not can_grow_any
 
     return self.current_state.copy(), reward, terminated, truncated, info
