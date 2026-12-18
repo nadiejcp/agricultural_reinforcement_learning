@@ -38,6 +38,8 @@ class CropRecommendationEnv(gym.Env):
     24: "remainder__Altitude",
     25: "remainder__Fertilizer_Used",
     26: "remainder__Pesticide_Used",
+    27: "passed_months",
+    28: "target_months",
   }
   # Enable bidirectional lookup: variable name -> index (with and without prefix)
   OBS_IDX.update({v: k for k, v in list(OBS_IDX.items())})
@@ -70,13 +72,14 @@ class CropRecommendationEnv(gym.Env):
 
     self.nutrient_uptake_targets = self.load_nutrient_targets()
     
-    # 4. State space derived from X_train.pkl
+    # 4. State space derived from X_train.pkl (+ passed_months, target_months)
+    self.target_months = 36
     if x_train_path and os.path.exists(x_train_path):
       x_data = joblib.load(x_train_path)
       low = np.min(x_data, axis=0).astype(np.float32)
       high = np.max(x_data, axis=0).astype(np.float32)
     else:
-      num_features = len([k for k in self.OBS_IDX if isinstance(k, int)])
+      num_features = self.obs_idx["passed_months"]
       low = np.zeros(num_features, dtype=np.float32)
       low[self.obs_idx["N"]:self.obs_idx["K"] + 1] = [30.0, 15.0, 20.0]  # Min N, P, K
       low[self.obs_idx["Soil_pH"]] = 4.8                   # Min pH
@@ -96,12 +99,14 @@ class CropRecommendationEnv(gym.Env):
           idx = self.obs_idx[code]
           low[idx] = min(low[idx], np.float32(vmin))
           high[idx] = max(high[idx], np.float32(vmax))
+    self.n_yield_features = len(low)
+    low = np.concatenate([low, np.array([0.0, 0.0], dtype=np.float32)])
+    high = np.concatenate([high, np.array([float(self.target_months), float(self.target_months)], dtype=np.float32)])
     self.observation_space = spaces.Box(low=low, high=high, dtype=np.float32)
 
     self.current_state = None
     self.current_month = 1
     self.passed_months = 0
-    self.target_months = 36
     self.episode_crop_history = []
     self.price_model = Price_Model()
 
@@ -309,6 +314,7 @@ class CropRecommendationEnv(gym.Env):
     try:
       crop_name = self.crop_labels[active_crop].strip().lower()
       crop_bounds = self.weather_limits.get(crop_name, {})
+      print(f"Checking weather limits for crop '{crop_name}': {crop_bounds}")
       for code, (vmin, vmax) in crop_bounds.items():
         idx = self.obs_idx[code]
         if self.current_state[idx] < vmin or self.current_state[idx] > vmax:
@@ -353,6 +359,8 @@ class CropRecommendationEnv(gym.Env):
     self.episode_crop_history = []
     self.passed_months = 0
     self.target_months = 36
+    self.current_state[self.obs_idx["passed_months"]] = float(self.passed_months)
+    self.current_state[self.obs_idx["target_months"]] = float(self.target_months)
 
     return self.current_state.copy(), {"current_month": self.current_month}
 
@@ -378,11 +386,12 @@ class CropRecommendationEnv(gym.Env):
         "total_cycle_months": total_cycle_months,
         "target_months": self.target_months,
       }
-      return self.current_state.copy(), -1.0, terminated, truncated, info\
+      return self.current_state.copy(), -1.0, terminated, truncated, info
 
     if not self.check_weather_limits(active_crop):
       self.current_month = ((self.current_month + prep_months) % 12) + 1
       self.passed_months += prep_months + 1
+      self.current_state[self.obs_idx["passed_months"]] = float(self.passed_months)
       remaining_months = self.target_months - self.passed_months
       can_grow_any = bool(np.any(self.action_masks()))
       terminated = self.passed_months >= self.target_months or not can_grow_any
@@ -394,7 +403,7 @@ class CropRecommendationEnv(gym.Env):
       }
       return self.current_state.copy(), -1.0, terminated, False, fail_info
     
-    features = self.current_state.copy().reshape(1, -1)
+    features = self.current_state[:self.n_yield_features].copy().reshape(1, -1)
     features[0, 8:13] = 0.0
     crop_col = f"categorical__Crop_Type_{self.crop_labels[active_crop]}"
     if crop_col in self.obs_idx:
@@ -411,6 +420,7 @@ class CropRecommendationEnv(gym.Env):
 
     self.update_state(active_crop, total_cycle_months)
     self.passed_months += total_cycle_months
+    self.current_state[self.obs_idx["passed_months"]] = float(self.passed_months)
 
     info = {
       "crop": self.crop_labels[active_crop],

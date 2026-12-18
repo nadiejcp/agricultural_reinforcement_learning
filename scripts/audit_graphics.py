@@ -178,7 +178,7 @@ def run_policy_benchmark(env, agent, n_episodes=150):
         for a in valid:
           c_name = env.crop_labels[a].strip().lower()
           tot_m = int(env.crop_months_to_grow.get(c_name, env.min_cycle)) + 1
-          f = env.current_state.copy().reshape(1, -1)
+          f = env.current_state[:env.n_yield_features].copy().reshape(1, -1)
           f[0, 8:13] = 0.0
           col = f"categorical__Crop_Type_{env.crop_labels[a]}"
           if col in env.obs_idx:
